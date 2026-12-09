@@ -359,7 +359,7 @@
     var e = E, q = SEARCH_T[E.tab] ? E.q.trim().toLowerCase() : '', gs = groupsOf(e.tab);
     if (e.tab === 'Consult') {   /* consultation: the regular fee, or a custom one (₱700: ₱500 doctor + ₱200 HappyHearts by default; amounts can be changed) */
       $('#eGroups').innerHTML = '';
-      $('#eRes').innerHTML = '<div class="cbtn"><button type="button" class="btn" data-cons="std">Consultation<b>' + peso(CONSULT.std) + '</b></button>' +
+      $('#eRes').innerHTML = '<div class="cbtn"><button type="button" class="btn" data-cons="std">Consultation<b>' + peso(CONSULT.std) + '</b><small>Doctor ' + peso(CONSULT.stdPF) + ' · HH ' + peso(CONSULT.std - CONSULT.stdPF) + '</small></button>' +
         '<button type="button" class="btn ghost" data-cons="custom">Custom consultation<b>' + peso(CONSULT.custom) + '</b><small>Doctor ' + peso(CONSULT.customPF) + ' · HH ' + peso(CONSULT.custom - CONSULT.customPF) + '</small></button></div>' +
         '<p class="hint" style="margin:8px 0 0">Choose the doctor in the Selected list. The amount and the doctor\'s PF can be changed there.</p>';
       $$('#eRes [data-cons]').forEach(function (b) { b.onclick = function () { addConsult(b.getAttribute('data-cons')); }; });
@@ -439,20 +439,23 @@
     l.charged = defCharged(l); applyFees(l); E.lines.push(l); reprice(); lines();
     toast('Added: ' + short(p.name));
   }
-  /* the two consultation choices; the regular one uses the Price List item named "Consultation" when there is one */
-  var CONSULT = { std: 800, custom: 700, customPF: 500 };
+  /* the two consultation choices: ₱800 (Doctor ₱600 · HH ₱200) and custom ₱700 (Doctor ₱500 · HH ₱200).
+     The regular one uses the Price List item named "Consultation" when there is one, always with the ₱600 PF. */
+  var CONSULT = { std: 800, stdPF: 600, custom: 700, customPF: 500 };
   function addConsult(kind) {
     var std = kind === 'std', pl = std ? B.prices.filter(function (p) { return p.type === 'Consult' && p.active && /^consultation$/i.test(p.name.trim()); })[0] : null;
-    if (pl) return add(pl.id);
-    var pr = std ? CONSULT.std : CONSULT.custom, pf = std ? stdPF() : CONSULT.customPF;
+    if (pl) {
+      add(pl.id); var a = E.lines[E.lines.length - 1];
+      if (a && a.type === 'Consult') { a.doctorPF = a.fees.doctorPF = CONSULT.stdPF; a.fees.srDoctorPF = null; applyFees(a); reprice(); lines(); }
+      return;
+    }
+    var pr = std ? CONSULT.std : CONSULT.custom, pf = std ? CONSULT.stdPF : CONSULT.customPF;
     var l = { custom: std, type: 'Consult', group: 'Consultation', item: std ? 'Consultation' : 'Consultation (custom)', price: pr, solo: pr, groupPrice: 0, senior: r2(pr * 0.8), inHH: true, noSenior: false, hhPct: 0,
       sendOut: 0, readersFee: 0, rmtFee: 0, doctorPF: pf, pathoFee: 0, referralFee: 0, reader: '', rmt: '', doctor: '', pathologist: '', referredBy: '',
       fees: { readersFee: 0, rmtFee: 0, doctorPF: pf, srReadersFee: null, srRmtFee: null, srDoctorPF: null } };
     l.charged = defCharged(l); applyFees(l); E.lines.push(l); reprice(); lines();
-    toast('Added: ' + l.item + (std && !pf ? ' · type the doctor\'s PF' : ''));
+    toast('Added: ' + l.item);
   }
-  /* doctor's PF for the regular ₱800 consult: taken from a ₱800 consultation in the Price List */
-  function stdPF() { var p = B.prices.filter(function (x) { return x.type === 'Consult' && x.active && num(x.regular) === CONSULT.std && num(x.doctorPF); })[0]; return p ? num(p.doctorPF) : 0; }
   function custom() {
     var e = E;
     var m = modal('<h2>Item not in the list</h2><p class="hint">Type: <b>' + TL[e.tab] + '</b>. It will be saved to the Price list when you save the entry, so it shows next time.</p>' +
