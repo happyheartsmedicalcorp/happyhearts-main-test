@@ -319,7 +319,7 @@
   }
   function useDraft(d) {
     E = blank(); var e = E;
-    e.patient = d.patient; e.birthday = d.birthday || ''; e.sex = d.sex || ''; e.date = d.date && d.date <= B.today ? d.date : B.today;
+    e.patient = d.patient; e.birthday = d.birthday || ''; e.sex = d.sex || ''; e.address = d.address || ''; e.date = d.date && d.date <= B.today ? d.date : B.today;
     if (d.no) e.nos.labNo = { v: d.no, auto: false, fixed: true };
     e.remarks = 'Request from EMR' + (d.doctor ? ' · ' + d.doctor : '') + (d.note ? ' · ' + d.note : ''); e.emrDraft = d.id; e.emrDoctor = d.doctor; e.emrMissing = []; e.labVisitId = d.labVisitId || '';
     e.tab = 'Lab'; viewEntry();
