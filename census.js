@@ -182,7 +182,7 @@
         '<div class="card"><h2>' + (e.id ? 'Edit record' : 'New entry') + (e.id ? '<span class="tag warn">Editing</span>' : '') + '</h2>' +
           '<div><div><label>Date of visit <span style="font-weight:400">(change for late entries)</span></label><input type="date" id="eDate" value="' + esc(e.date) + '" max="' + esc(B.today) + '"></div>' +
           '</div><div id="eNums"></div>' +
-          (e.emrDraft ? '<p class="warn" style="margin-top:8px"><b>From the clinic EMR:</b> lab request' + (e.emrDoctor ? ' by ' + esc(e.emrDoctor) : '') + '. Check the discount and the amount, then Save entry.' + (e.emrMissing && e.emrMissing.length ? '<br>Not found in the price list, add them yourself: <b>' + esc(e.emrMissing.join(', ')) + '</b>' : '') + '</p>' : '') +
+          (e.emrDraft ? '<p class="warn" style="margin-top:8px"><b>From the clinic EMR:</b> lab / imaging request' + (e.emrDoctor ? ' by ' + esc(e.emrDoctor) : '') + '. Check the discount and the amount, then Save entry.' + (e.emrMissing && e.emrMissing.length ? '<br>Not found in the price list, add them yourself: <b>' + esc(e.emrMissing.join(', ')) + '</b>' : '') + '</p>' : '') +
           (e.date < B.today ? '<p class="warn" style="margin-top:8px">Late entry for ' + esc(nd(e.date)) + '. It will be counted on that date.</p>' : '') +
           '<div class="sug"><label>Patient name (Last, First)</label><input id="ePat" autocomplete="off" value="' + esc(e.patient) + '" placeholder="e.g. Dela Cruz, Juan"><div id="eSug"></div></div>' +
           '<div class="grid3"><div><label>Birthday</label><input type="date" id="eBday" value="' + esc(e.birthday) + '" min="1900-01-01" max="' + esc(B.today) + '"></div>' +
@@ -281,14 +281,14 @@
     (fresh ? Promise.resolve(DR.list) : call('emrDrafts').then(function (l) { DR = { list: l, at: Date.now() }; return l; })).then(function (list) {
       box = $('#eDrafts'); if (!box) return;
       box.innerHTML = list.length ? '<div class="card" style="border:2px solid #b7791f;background:#fffaf0"><h2>From the clinic EMR <span class="tag warn">' + list.length + ' to encode</span></h2>' +
-        '<p class="hint" style="margin:0 0 8px">Lab requests the secretary sent to HappyHearts Lab from the EMR. Click <b>Use</b> to fill the form, then check the discount and amount.</p>' +
+        '<p class="hint" style="margin:0 0 8px">Lab and imaging requests sent from the clinic EMR. Click <b>Use</b> to fill the form, check the discount and amount, collect, then <b>Save entry</b>. Saving sends the lab tests to the Lab app.</p>' +
         list.map(function (d, i) { return '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 0;border-top:1px solid #eee">' +
-          '<div><b>' + esc(d.patient) + '</b> <span class="hint" style="margin:0">' + esc(d.no) + (d.date !== B.today ? ' · ' + esc(nd(d.date)) : '') + '</span><br><span class="hint" style="margin:0">' + esc(d.tests.join(', ')) + (d.doctor ? ' · ' + esc(d.doctor) : '') + '</span></div>' +
+          '<div><b>' + esc(d.patient) + '</b> <span class="hint" style="margin:0">' + esc(d.no) + (d.date !== B.today ? ' · ' + esc(nd(d.date)) : '') + '</span><br><span class="hint" style="margin:0">' + esc(d.tests.join(', ')) + (d.doctor ? ' · ' + esc(d.doctor) : '') + (d.note ? ' · <i>' + esc(d.note) + '</i>' : '') + '</span></div>' +
           '<div style="display:flex;gap:6px"><button type="button" class="btn" data-dr="' + i + '" style="min-height:36px;padding:6px 14px">Use</button><button type="button" class="btn ghost" data-drx="' + i + '" style="min-height:36px;padding:6px 10px" title="Remove from this list">✕</button></div></div>'; }).join('') + '</div>' : '';
       $$('[data-dr]', box).forEach(function (b) { b.onclick = function () { useDraft(list[+b.getAttribute('data-dr')]); }; });
       $$('[data-drx]', box).forEach(function (b) { b.onclick = function () {
         var d = list[+b.getAttribute('data-drx')];
-        if (!confirm('Remove ' + d.patient + ' from the EMR list? Do this only if the patient will not have the tests here.')) return;
+        if (!confirm('Remove ' + d.patient + ' from the EMR list? Do this only if the patient will not have the tests here. The doctor sees it as withdrawn in the EMR.')) return;
         call('emrDraftDrop', { ref: d.ref }).then(function () { drafts(true); }).catch(fail); }; });
     }).catch(function () {});
   }
@@ -296,11 +296,16 @@
     E = blank(); var e = E;
     e.patient = d.patient; e.birthday = d.birthday || ''; e.sex = d.sex || ''; e.date = d.date && d.date <= B.today ? d.date : B.today;
     if (d.no) e.nos.labNo = { v: d.no, auto: false, fixed: true };
-    e.remarks = 'Lab request from EMR' + (d.doctor ? ' · ' + d.doctor : ''); e.emrDraft = d.id; e.emrDoctor = d.doctor; e.emrMissing = []; e.labVisitId = d.labVisitId || '';
+    e.remarks = 'Request from EMR' + (d.doctor ? ' · ' + d.doctor : '') + (d.note ? ' · ' + d.note : ''); e.emrDraft = d.id; e.emrDoctor = d.doctor; e.emrMissing = []; e.labVisitId = d.labVisitId || '';
     e.tab = 'Lab'; viewEntry();
     var t0 = toast; toast = function () {};
-    try { d.tests.forEach(function (n) { var p = matchTest(n); if (p) { if (!e.lines.some(function (l) { return l.item === p.name; })) add(p.id); } else e.emrMissing.push(n); }); }
+    /* items from the EMR carry the Price List ID, so they fill in exactly; older requests (names only) are matched by name */
+    var wanted = (d.items && d.items.length ? d.items : d.tests.map(function (n) { return { id: '', name: n }; }));
+    try { wanted.forEach(function (x) {
+      var p = x.id ? B.prices.filter(function (q) { return q.id === x.id && q.active; })[0] : null; if (!p) p = matchTest(x.name);
+      if (p) { if (!e.lines.some(function (l) { return l.item === p.name; })) add(p.id); } else e.emrMissing.push(x.name); }); }
     finally { toast = t0; }
+    if (e.lines.length && e.lines.every(function (l) { return l.type === 'Procedure'; })) e.tab = 'Procedure';
     viewEntry(); window.scrollTo(0, 0);
     toast('Filled from the EMR: ' + e.lines.length + ' item(s). Check the discount and amount, then Save entry.');
   }
@@ -486,7 +491,7 @@
     if (e.discountType === 'PctOff' && !(e.pct > 0)) return toast('Type the discount % (or choose another discount)', true);
     b.disabled = true; b.textContent = 'Saving…';
     var v = { id: e.id, date: e.date, labNo: e.nos.labNo.auto ? '' : e.nos.labNo.v, procNo: e.nos.procNo.auto ? '' : e.nos.procNo.v,
-      consultNo: e.nos.consultNo.auto ? '' : e.nos.consultNo.v, labVisitId: e.labVisitId || '', patient: e.patient, birthday: e.birthday, age: e.birthday ? ageAt(e.birthday, e.date) : e.age, sex: e.sex, discountType: e.discountType, discountPct: e.pct, remarks: e.remarks, vitals: hasConsult() ? (e.vitals || {}) : {},
+      consultNo: e.nos.consultNo.auto ? '' : e.nos.consultNo.v, labVisitId: e.labVisitId || '', emrDraft: e.emrDraft || '', patient: e.patient, birthday: e.birthday, age: e.birthday ? ageAt(e.birthday, e.date) : e.age, sex: e.sex, discountType: e.discountType, discountPct: e.pct, remarks: e.remarks, vitals: hasConsult() ? (e.vitals || {}) : {},
       lines: e.lines.map(function (l) { return { custom: !!l.custom, hhPct: num(l.hhPct), isCost: !!l.isCost, type: l.type, group: l.group, item: l.item, recordedAs: l.recordedAs, price: num(l.price), charged: num(l.charged), inHH: l.inHH !== false,
         sendOut: num(l.sendOut), readersFee: num(l.readersFee), rmtFee: num(l.rmtFee), doctorPF: num(l.doctorPF), pathoFee: num(l.pathoFee), referralFee: num(l.referralFee),
         reader: l.reader, rmt: l.rmt, doctor: l.doctor, pathologist: l.pathologist, referredBy: l.referredBy }; }) };
@@ -497,7 +502,7 @@
         var x = String(l[p[0]] || '').trim(); if (x && B.names[p[1]].indexOf(x) < 0) B.names[p[1]].push(x); }); });
       if (r.prices) B.prices = r.prices;
       toast('Saved ' + [r.labNo, r.procNo, r.consultNo].filter(Boolean).join(' · ') + (B.perms.money ? ' · HappyHearts ' + peso(r.hhIncome) : '') + ' · patient counted' + (r.lab ? ' · ' + r.lab : ''), /NOT sent/.test(r.lab || ''));
-      if (e.emrDraft) { DR.list = (DR.list || []).filter(function (x) { return x.id !== e.emrDraft; }); call('emrDraftDone', { id: e.emrDraft, visitId: r.id }).catch(function () {}); }
+      if (e.emrDraft) DR.list = (DR.list || []).filter(function (x) { return x.id !== e.emrDraft; });   /* Main closes the EMR request when it saves */
       E = blank(); viewEntry(); $('#ePat').focus();
     }).catch(function (err) { b.disabled = false; b.textContent = 'Save entry'; fail(err); });
     });
