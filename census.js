@@ -21,6 +21,20 @@
   function range(a, b) { return a === b ? nd(a) : nd(a) + ' – ' + nd(b); }
   function short(n) { return String(n).replace(/\s*\(.*\)\s*$/, '').replace(' with Platelet', ''); }
   function call(action, args) { return window.HHC.run('census', window.HHC.pin(), action, args || {}); }
+  /* while a click is being processed (open, save, delete), the screen shows "Processing…" and ignores more clicks,
+     so nothing opens or saves twice */
+  var busyN = 0, busyEl = null;
+  function busy(p) {
+    if (++busyN === 1) { document.body.classList.add('cz-busy'); busyEl = document.createElement('div'); busyEl.className = 'cz-proc'; busyEl.textContent = 'Processing…'; document.body.appendChild(busyEl); }
+    var done = function () { if (--busyN <= 0) { busyN = 0; document.body.classList.remove('cz-busy'); if (busyEl) { busyEl.remove(); busyEl = null; } } };
+    return Promise.resolve(p).then(function (x) { done(); return x; }, function (e) { done(); throw e; });
+  }
+  /* a quick second click on the same button or row counts once */
+  document.addEventListener('click', function (e) {
+    if (document.body.classList.contains('cz-busy')) { e.stopPropagation(); e.preventDefault(); return; }
+    var t = e.target && e.target.closest && e.target.closest('button,[data-id],tr,.ri,a'); if (!t) return;
+    var now = Date.now(); if (t._czLast && now - t._czLast < 700) { e.stopPropagation(); e.preventDefault(); return; } t._czLast = now;
+  }, true);
   function toast(msg, err) {
     var t = document.createElement('div'); t.className = 'cz-toast' + (err ? ' err' : ''); t.textContent = msg;
     document.body.appendChild(t); setTimeout(function () { t.remove(); }, err ? 5000 : 2600);
@@ -54,12 +68,19 @@
   function spin(el) { el.innerHTML = '<div class="cz-spin"></div>'; }
   function row(a, b, cls) { return '<div class="cz-r' + (cls ? ' ' + cls : '') + '"><span>' + a + '</span><b>' + b + '</b></div>'; }
   function stat(v, l) { return '<div class="stat"><b>' + esc(v) + '</b><span>' + esc(l) + '</span></div>'; }
-  function boot() { return B ? Promise.resolve(B) : call('bootstrap').then(function (b) { B = b; return b; }); }
+  /* records lists kept for this session only (not saved on the computer), so going back to Records is instant */
+  var RC = {}, RCn = 0;
+  function listCall(r) { var k = JSON.stringify({ from: r.from, to: r.to, q: r.q || '' }); return call('listVisits', r).then(function (l) { RC[k] = l; return l; }); }
+  function boot() { return B ? Promise.resolve(B) : call('bootstrap').then(function (b) { B = b;
+    setTimeout(function () { listCall({ from: b.today, to: b.today, q: '' }).catch(function () {}); }, 300);   /* today's list ready before Records is opened */
+    return b; }); }
 
   /* ---------- styles (scoped to .cz) ---------- */
   var css = document.createElement('style');
   css.textContent = [
     'nav{overflow-x:auto;scrollbar-width:none}nav::-webkit-scrollbar{display:none}',
+    'body.cz-busy{cursor:progress}body.cz-busy .cz-modal,body.cz-busy main,body.cz-busy section{pointer-events:none}',
+    '.cz-proc{position:fixed;left:50%;top:14px;transform:translateX(-50%);z-index:9999;background:#0d1626;color:#fff;padding:8px 18px;border-radius:999px;font-weight:700;font-size:14px;box-shadow:0 4px 16px rgba(0,0,0,.2)}',
     '.cz h2{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}',
     '.cz .grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}',
     '.cz .grid3{display:grid;grid-template-columns:1.3fr .8fr .8fr;gap:10px}',
@@ -497,12 +518,13 @@
         reader: l.reader, rmt: l.rmt, doctor: l.doctor, pathologist: l.pathologist, referredBy: l.referredBy }; }) };
     (e.id ? askPin('Save changes to this patient', 'Changing or removing tests in a saved record needs your PIN.') : Promise.resolve({ pin: '' })).then(function (ap) {
     if (!ap) { b.disabled = false; b.textContent = 'Save entry'; return; }
-    call('saveVisit', { visit: v, pin: ap.pin }).then(function (r) {
+    busy(call('saveVisit', { visit: v, pin: ap.pin })).then(function (r) {
       e.lines.forEach(function (l) { [['reader', 'readers'], ['rmt', 'rmts'], ['pathologist', 'pathologists'], ['referredBy', 'referrers'], ['doctor', 'doctors']].forEach(function (p) {
         var x = String(l[p[0]] || '').trim(); if (x && B.names[p[1]].indexOf(x) < 0) B.names[p[1]].push(x); }); });
       if (r.prices) B.prices = r.prices;
       toast('Saved ' + [r.labNo, r.procNo, r.consultNo].filter(Boolean).join(' · ') + (B.perms.money ? ' · HappyHearts ' + peso(r.hhIncome) : '') + ' · patient counted' + (r.lab ? ' · ' + r.lab : ''), /NOT sent/.test(r.lab || ''));
       if (e.emrDraft) DR.list = (DR.list || []).filter(function (x) { return x.id !== e.emrDraft; });   /* Main closes the EMR request when it saves */
+      setTimeout(function () { listCall({ from: B.today, to: B.today, q: '' }).catch(function () {}); }, 400);   /* Records shows the new entry at once */
       E = blank(); viewEntry(); $('#ePat').focus();
     }).catch(function (err) { b.disabled = false; b.textContent = 'Save entry'; fail(err); });
     });
@@ -543,18 +565,23 @@
     el.innerHTML = '<div class="cz"><div class="card noprint"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><h2 style="margin:0">Patient list</h2><button class="btn ghost" id="rRefresh" style="width:auto;padding:8px 16px">↻ Refresh</button></div><div class="grid2" style="margin-top:10px"><div><label>From</label><input type="date" id="rF" value="' + REC.from + '"></div>' +
       '<div><label>To</label><input type="date" id="rT" value="' + REC.to + '"></div></div>' +
       '<label>Search patient name or reference no. (H, P or C), all dates</label><input id="rQ" value="' + esc(REC.q) + '" placeholder="e.g. Dela Cruz or H26-115"></div><div id="rList"></div></div>';
+    var show = function (l, updating) {
+      var el = $('#rList'); if (!el) return;
+      el.innerHTML = (updating ? '<p class="hint" style="margin:0 0 6px">Updating…</p>' : '') + (l.length ? '<p class="hint" style="margin:0 0 8px">' + l.length + ' record(s)' + (l.length === 300 ? ' (first 300)' : '') + '</p>' + vlist(l) + recTotal(l) : '<div class="card"><p class="hint" style="margin:0">No records.</p></div>');
+      $$('#rList .vc').forEach(function (c) { c.onclick = function () { openVisit(c.getAttribute('data-id')); }; });
+    };
     var load = function () {
-      REC = { from: $('#rF').value, to: $('#rT').value, q: $('#rQ').value }; spin($('#rList'));
-      call('listVisits', REC).then(function (l) {
-        $('#rList').innerHTML = l.length ? '<p class="hint" style="margin:0 0 8px">' + l.length + ' record(s)' + (l.length === 300 ? ' (first 300)' : '') + '</p>' + vlist(l) + recTotal(l) : '<div class="card"><p class="hint" style="margin:0">No records.</p></div>';
-        $$('#rList .vc').forEach(function (c) { c.onclick = function () { openVisit(c.getAttribute('data-id')); }; });
-      }).catch(fail);
+      REC = { from: $('#rF').value, to: $('#rT').value, q: $('#rQ').value };
+      var k = JSON.stringify(REC), mine = ++RCn;
+      /* SPEED: the last list for the same dates shows at once, then the fresh one replaces it */
+      if (RC[k]) show(RC[k], true); else spin($('#rList'));
+      listCall(REC).then(function (l) { if (mine === RCn) show(l, false); }).catch(fail);
     };
     var tm; $('#rQ').oninput = function () { clearTimeout(tm); tm = setTimeout(load, 350); };
     $('#rF').onchange = load; $('#rT').onchange = load; $('#rRefresh').onclick = function () { load(); toast('List updated'); }; load();
   }
   function openVisit(id) {
-    call('getVisit', { id: id }).then(function (v) {
+    busy(call('getVisit', { id: id })).then(function (v) {
       var money = B.perms.money && !v.old;
       var rows = v.items.map(function (i) {
         var ex = [];
@@ -611,7 +638,7 @@
           if (!why) return toast('Type the reason', true);
           if (!/^\d{4,8}$/.test(pin)) return toast('Type your 4–8 digit PIN', true);
           d.remove(); m.remove(); toast('Deleting ' + v.patient + '…');
-          call('deleteVisit', { id: v.id, reason: why, pin: pin }).then(function (r) { toast('Deleted. Recorded under your name.' + (r && r.lab ? ' ' + r.lab : '')); viewRec(); })
+          busy(call('deleteVisit', { id: v.id, reason: why, pin: pin })).then(function (r) { toast('Deleted. Recorded under your name.' + (r && r.lab ? ' ' + r.lab : '')); viewRec(); })
             .catch(function (e) { fail(e); viewRec(); });
         };
       };
@@ -1042,6 +1069,6 @@
       boot().then(function () { ({ entry: viewEntry, rec: viewRec, cen: viewCen, oth: viewOth, pl: function () { viewPl('#v-pl'); }, exp: viewExp, setpl: function () { viewPl('#setPl'); } })[v](); }).catch(function (e) { el.innerHTML = '<div class="card"><p class="msg err">' + esc(e.message) + '</p></div>'; });
     },
     dash: dash,
-    reset: function () { B = null; E = null; REC = null; REP = null; OI = null; EX = null; }
+    reset: function () { B = null; E = null; REC = null; REP = null; OI = null; EX = null; RC = {}; }
   };
 })();
