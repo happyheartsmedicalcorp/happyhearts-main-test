@@ -170,7 +170,7 @@
       var i = $('input[data-no="' + k + '"]', el); i.focus(); i.select(); }; });
     $$('input[data-no]', el).forEach(function (i) { i.addEventListener('input', function () { e.nos[i.getAttribute('data-no')].v = i.value; }); });
   }
-  function blank() { return { id: null, date: B.today, nos: blankNos(), peek: null, birthday: '', patient: '', age: '', sex: '', discountType: 'Regular', pct: 0, remarks: '', lines: [], tab: B.perms.types[0], q: '', group: '', hi: 0 }; }
+  function blank() { return { id: null, date: B.today, nos: blankNos(), peek: null, birthday: '', patient: '', age: '', sex: '', discountType: 'Regular', pct: 0, remarks: '', vitals: {}, lines: [], tab: B.perms.types[0], q: '', group: '', hi: 0 }; }
 
   function viewEntry() {
     var el = $('#v-entry');
@@ -200,7 +200,7 @@
         '</div>' +
       '</div>' +
       '<div class="cz-right">' +
-        '<div class="card"><h2>Selected <span class="hint" style="margin:0" id="eCount"></span></h2><div id="eLines"></div>' +
+        '<div class="card"><h2>Selected <span class="hint" style="margin:0" id="eCount"></span></h2><div id="eLines"></div><div id="eVit"></div>' +
           '<label>Remarks</label><textarea id="eRem" rows="2" placeholder="e.g. c/o Dr. ___, PEME, OR no.">' + esc(e.remarks) + '</textarea></div>' +
         '<div class="sum" id="eSum"></div>' +
         '<div class="grid2 noprint"><button type="button" class="btn ghost" id="eClear">' + (e.id ? 'Cancel edit' : 'Clear') + '</button><button type="button" class="btn" id="eSave">Save entry</button></div>' +
@@ -424,7 +424,19 @@
     var n = ['charged', 'sendOut', 'readersFee', 'rmtFee', 'pathoFee', 'referralFee', 'doctorPF'].indexOf(k) >= 0;
     return '<div><label>' + label + '</label><input data-i="' + i + '" data-k="' + k + '" value="' + esc(v) + '"' + (n ? ' inputmode="decimal"' : '') + (list ? ' list="czdl-' + list + '"' : '') + '></div>';
   }
+  /* vital signs for consults: taken at reception, sent to the doctor's EMR with the patient */
+  var VITS = [['bp', 'BP', '120/80'], ['hr', 'HR', 'bpm'], ['rr', 'RR', '/min'], ['temp', 'Temp', '°C'], ['spo2', 'O₂ sat', '%'], ['wt', 'Weight', 'kg'], ['ht', 'Height', 'cm']];
+  function hasConsult() { return E && E.lines.some(function (l) { return l.type === 'Consult' && !l.isCost; }); }
+  function drawVit() {
+    var box = $('#eVit'); if (!box) return;
+    if (!hasConsult()) { box.innerHTML = ''; return; }
+    var e = E; e.vitals = e.vitals || {};
+    box.innerHTML = '<label style="margin-top:10px">Vital signs <span style="font-weight:400">(optional; the doctor sees them in the EMR)</span></label>' +
+      '<div class="grid3" style="gap:8px">' + VITS.map(function (x) { return '<div><label style="font-size:13px;margin:0">' + x[1] + '</label><input data-vit="' + x[0] + '" value="' + esc(e.vitals[x[0]] || '') + '" placeholder="' + esc(x[2]) + '" inputmode="' + (x[0] === 'bp' ? 'text' : 'decimal') + '" maxlength="12"></div>'; }).join('') + '</div>';
+    box.querySelectorAll('[data-vit]').forEach(function (i) { i.addEventListener('input', function () { e.vitals[i.dataset.vit] = i.value.trim(); }); });
+  }
   function lines() {
+    setTimeout(drawVit, 0);
     var e = E, n = B.names;
     $('#eCount').textContent = e.lines.length ? '(' + e.lines.length + ')' : '';
     var dl = ['readers', 'rmts', 'pathologists', 'referrers', 'doctors'].map(function (k) {
@@ -474,7 +486,7 @@
     if (e.discountType === 'PctOff' && !(e.pct > 0)) return toast('Type the discount % (or choose another discount)', true);
     b.disabled = true; b.textContent = 'Saving…';
     var v = { id: e.id, date: e.date, labNo: e.nos.labNo.auto ? '' : e.nos.labNo.v, procNo: e.nos.procNo.auto ? '' : e.nos.procNo.v,
-      consultNo: e.nos.consultNo.auto ? '' : e.nos.consultNo.v, labVisitId: e.labVisitId || '', patient: e.patient, birthday: e.birthday, age: e.birthday ? ageAt(e.birthday, e.date) : e.age, sex: e.sex, discountType: e.discountType, discountPct: e.pct, remarks: e.remarks,
+      consultNo: e.nos.consultNo.auto ? '' : e.nos.consultNo.v, labVisitId: e.labVisitId || '', patient: e.patient, birthday: e.birthday, age: e.birthday ? ageAt(e.birthday, e.date) : e.age, sex: e.sex, discountType: e.discountType, discountPct: e.pct, remarks: e.remarks, vitals: hasConsult() ? (e.vitals || {}) : {},
       lines: e.lines.map(function (l) { return { custom: !!l.custom, hhPct: num(l.hhPct), isCost: !!l.isCost, type: l.type, group: l.group, item: l.item, recordedAs: l.recordedAs, price: num(l.price), charged: num(l.charged), inHH: l.inHH !== false,
         sendOut: num(l.sendOut), readersFee: num(l.readersFee), rmtFee: num(l.rmtFee), doctorPF: num(l.doctorPF), pathoFee: num(l.pathoFee), referralFee: num(l.referralFee),
         reader: l.reader, rmt: l.rmt, doctor: l.doctor, pathologist: l.pathologist, referredBy: l.referredBy }; }) };
@@ -572,7 +584,7 @@
       if ($('#mEdit', m)) $('#mEdit', m).onclick = function () {
         m.remove(); E = blank();
         var nos = blankNos(); NOS.forEach(function (n) { if (v[n[0]]) nos[n[0]] = { v: v[n[0]], auto: false, fixed: n[0] === 'labNo' && !!B.registry }; });
-        Object.assign(E, { id: v.id, date: v.date, nos: nos, birthday: v.birthday || '', patient: v.patient, age: v.age, sex: v.sex, discountType: 'Other', remarks: v.remarks.replace(/\s*\[edited by[^\]]*\]/g, '') });
+        Object.assign(E, { id: v.id, date: v.date, nos: nos, birthday: v.birthday || '', patient: v.patient, age: v.age, sex: v.sex, discountType: 'Other', vitals: Object.assign({}, v.vitals || {}), remarks: v.remarks.replace(/\s*\[edited by[^\]]*\]/g, '') });
         E.lines = v.items.map(function (i) {
           var p = B.prices.filter(function (x) { return x.name === i.item; })[0];
           return { isCost: i.group === 'Send-out', type: i.type, group: i.group, item: i.item, recordedAs: i.recordedAs, price: i.price, senior: p ? p.senior : r2(i.price * 0.8), inHH: i.inHH,
