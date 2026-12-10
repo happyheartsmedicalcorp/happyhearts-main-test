@@ -10,7 +10,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="HappyHearts">
 <script src="config.js"></script>
-<script src="census.js?v=20261210-5"></script><!-- change the v= number after each update so browsers load the new file -->
+<script src="census.js?v=20261210-6"></script><!-- change the v= number after each update so browsers load the new file -->
 <meta name="theme-color" content="#0b57c2">
 <style>
 :root{color-scheme:light;--bg:#f2f6fc;--card:#fff;--ink:#0d1626;--mute:#556075;--line:#dbe4f1;--pri:#0b57c2;--pri-ink:#fff;--acc:#0d1626;--ok:#17784e;--warn:#a35a00;--bad:#c8102e;--soft:#e5eefb}
@@ -434,8 +434,9 @@ function renderChart(){
     const d=D.days||[],sum=d.reduce((a,x)=>a+x.total,0),open=d.filter(x=>x.total>0).length;
     const lab=s=>s.slice(5,7)+'/'+s.slice(8,10);
     $('#chTitle').textContent=d.length?`Patients per day · ${lab(d[0].date)} – ${lab(d[d.length-1].date)}`:'Patients per day';
-    $('#yTot').textContent=sum.toLocaleString('en-PH');
-    $('#yTotL').textContent=`total patients in the last ${d.length} days · about ${Math.round(sum/(open||1))} a day on days with patients`;
+    const td=d.length?d[d.length-1]:{total:0,date:''};
+    $('#yTot').textContent=td.total.toLocaleString('en-PH');
+    $('#yTotL').textContent=`patients on ${td.date?fdate(td.date):'this day'} · ${sum.toLocaleString('en-PH')} in the last ${d.length} days · about ${Math.round(sum/(open||1))} a day on days with patients`;
     bars(d.map(x=>x.total),d.map(x=>String(Number(x.date.slice(8,10)))),d.map(()=>true));
   }else if(chartMode==='week'){
     const w=D.weeks||[],sum=w.reduce((a,x)=>a+x.total,0),cur=w.length?w[w.length-1].total:0;
