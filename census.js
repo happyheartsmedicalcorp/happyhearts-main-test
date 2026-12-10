@@ -137,6 +137,9 @@
     '.cz table.plist td{padding:8px 8px;vertical-align:top;border-bottom:1px solid var(--line)}.cz table.plist tr.vc{border:0;border-radius:0;margin:0;padding:0}.cz table.plist tr.vc:hover{background:var(--soft)}',
     '.cz .warn{background:#fff4e0;color:#8a4b00;border-radius:8px;padding:6px 10px;font-size:13px;margin-top:6px}',
     '.cz .seg2{display:flex;flex-wrap:wrap;gap:6px}',
+    '.cz .drrow{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:12px;padding:10px 0;border-top:1px solid #eee;font-size:15px;line-height:1.4}.cz .drrow .hint{font-size:13px}.cz .drbtn{display:flex;gap:6px}.cz .drbtn .btn{min-height:38px;width:auto;padding:6px 0;font-size:15px}.cz .drbtn [data-dr]{width:72px}.cz .drbtn [data-drx]{width:40px}',
+    '.cz .czseg2{display:inline-grid;grid-template-columns:auto auto;min-width:260px}.cz .czseg2 button{padding:9px 18px}',
+    '#tabs .czbd{font-style:normal;position:absolute;top:2px;right:2px;background:#c8102e;color:#fff;font-size:11px;font-weight:800;border-radius:99px;padding:0 6px;line-height:17px;min-width:17px;text-align:center}#tabs button{position:relative}#tabs .czbd[hidden]{display:none}',
     '.cz .czseg{display:grid;grid-template-columns:repeat(4,1fr);background:var(--bg,#f1f4fa);border-radius:12px;padding:4px;gap:4px}',
     '.cz .czseg button{border:0;background:transparent;border-radius:9px;padding:9px 4px;font:inherit;font-size:15px;font-weight:600;color:var(--mute);cursor:pointer}',
     '.cz .czseg button.on{background:#fff;color:var(--pri);box-shadow:0 1px 3px rgba(0,0,0,.12)}',
@@ -210,7 +213,10 @@
       '<div>' +
         (e.id ? '' : '<div id="eDrafts"></div>') +
         (e.id && !B.perms.edit ? '<p class="warn" style="margin:0 0 10px">You can change the patient\'s details (name, birthday, age, sex, address, remarks, vital signs, doctor names). Changing tests, amounts, the discount or the date needs <b>Admin</b>.</p>' : '') +
-        '<div class="card"><h2>' + (e.id ? 'Edit record' : 'New entry') + (e.id ? '<span class="tag warn">Editing</span>' : '') + '</h2>' +
+        (e.addTo ? '<div class="card" style="border-left:6px solid #0b57c2;background:#eef3fd"><b>Adding to today\'s visit ' + esc(e.addTo.nos) + '</b> (' + esc(e.addTo.patient) + ')' +
+          '<p class="hint" style="margin:4px 0 0">Already paid earlier: ' + esc(e.addTo.tests.join(', ')) + (B.perms.money ? ' · ' + peso(e.addTo.collected) : '') + '. Collect only for the new tests below. One patient number for the whole day; the Lab app keeps one Access Code.</p>' +
+          '<button type="button" class="czlink" id="eSep" style="margin-top:6px">Save as a separate entry instead</button></div>' : '') +
+        '<div class="card"><h2>' + (e.id ? 'Edit record' : e.addTo ? 'New tests for ' + esc(e.addTo.nos) : 'New entry') + (e.id ? '<span class="tag warn">Editing</span>' : '') + '</h2>' +
           '<div><div><label>Date of visit <span style="font-weight:400">(change for late entries)</span></label><input type="date" id="eDate" value="' + esc(e.date) + '" max="' + esc(B.today) + '"></div>' +
           '</div><div id="eNums"></div>' +
           (e.emrDraft ? '<p class="warn" style="margin-top:8px"><b>From the clinic EMR:</b> lab / imaging request' + (e.emrDoctor ? ' by ' + esc(e.emrDoctor) : '') + '. Check the discount and the amount, then Save entry.' + (e.emrMissing && e.emrMissing.length ? '<br>Not found in the price list, add them yourself: <b>' + esc(e.emrMissing.join(', ')) + '</b>' : '') + '</p>' : '') +
@@ -236,7 +242,7 @@
         '<div class="card"><h2>Selected <span class="hint" style="margin:0" id="eCount"></span></h2><div id="eLines"></div><div id="eVit"></div>' +
           '<label>Remarks</label><textarea id="eRem" rows="2" placeholder="e.g. c/o Dr. ___, PEME, OR no.">' + esc(e.remarks) + '</textarea></div>' +
         '<div class="sum" id="eSum"></div>' +
-        '<div class="grid2 noprint"><button type="button" class="btn ghost" id="eClear">' + (e.id ? 'Cancel edit' : 'Clear') + '</button><button type="button" class="btn" id="eSave">Save entry</button></div>' +
+        '<div class="grid2 noprint"><button type="button" class="btn ghost" id="eClear">' + (e.id ? 'Cancel edit' : 'Clear') + '</button><button type="button" class="btn" id="eSave">' + (e.addTo ? 'Save – add to ' + esc(e.addTo.procNo || e.addTo.labNo || e.addTo.consultNo) : 'Save entry') + '</button></div>' +
       '</div>' +
     '</div></div>';
 
@@ -292,6 +298,7 @@
     $('#eCustom').onclick = custom;
     $('#eClear').onclick = function () { E = blank(); viewEntry(); };
     $('#eSave').onclick = save;
+    if ($('#eSep')) $('#eSep').onclick = function () { e.addTo = null; e.separate = true; e.nos = blankNos(); viewEntry(); toast('This will be saved as a separate entry.'); };
     results(); lines();
     if (!e.id) drafts();
   }
@@ -310,14 +317,15 @@
   var DR = { list: null, at: 0 };
   function drafts(force) {
     var box = $('#eDrafts'); if (!box || B.perms.types.indexOf('Lab') < 0) return;
-    var fresh = DR.list && !force && Date.now() - DR.at < 60000;
+    var fresh = DR.list && !force && Date.now() - DR.at < 3000;
     (fresh ? Promise.resolve(DR.list) : call('emrDrafts').then(function (l) { DR = { list: l, at: Date.now() }; return l; })).then(function (list) {
       box = $('#eDrafts'); if (!box) return;
-      box.innerHTML = list.length ? '<div class="card" style="border:2px solid #b7791f;background:#fffaf0"><h2>From the clinic EMR <span class="tag warn">' + list.length + ' to encode</span></h2>' +
-        '<p class="hint" style="margin:0 0 8px">Lab and imaging requests sent from the clinic EMR. Click <b>Use</b> to fill the form, check the discount and amount, collect, then <b>Save entry</b>. Saving sends the lab tests to the Lab app.</p>' +
-        list.map(function (d, i) { return '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 0;border-top:1px solid #eee">' +
-          '<div><b>' + esc(d.patient) + '</b> <span class="hint" style="margin:0">' + esc(d.no) + (d.date !== B.today ? ' · ' + esc(nd(d.date)) : '') + '</span><br><span class="hint" style="margin:0">' + esc(d.tests.join(', ')) + (d.doctor ? ' · ' + esc(d.doctor) : '') + (d.note ? ' · <i>' + esc(d.note) + '</i>' : '') + '</span></div>' +
-          '<div style="display:flex;gap:6px"><button type="button" class="btn" data-dr="' + i + '" style="min-height:36px;padding:6px 14px">Use</button><button type="button" class="btn ghost" data-drx="' + i + '" style="min-height:36px;padding:6px 10px" title="Remove from this list">✕</button></div></div>'; }).join('') + '</div>' : '';
+      drBadge(list.length);
+      box.innerHTML = '<div class="card" style="border:2px solid #b7791f;background:#fffaf0;' + (list.length ? '' : 'padding:10px 16px') + '"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><h2 style="margin:0">From the clinic EMR' + (list.length ? ' <span class="tag warn">' + list.length + ' waiting</span>' : ' <span class="hint" style="margin:0;font-weight:400">· none waiting</span>') + '</h2><button type="button" class="btn ghost" id="drNow" style="width:auto;min-height:36px;padding:6px 12px;white-space:nowrap;flex:none">↻ Check now</button></div>' +
+        list.map(function (d, i) { return '<div class="drrow">' +
+          '<div><b>' + esc(d.patient) + '</b> <span class="hint" style="margin:0">' + esc(d.no) + (d.date !== B.today ? ' · ' + esc(nd(d.date)) : '') + '</span>' + (d.addTo ? ' <span class="tag" style="background:#e5eefb;color:#0b57c2">Add to ' + esc(d.addTo.procNo || d.addTo.labNo || d.addTo.consultNo) + '</span>' : '') + '<br><span class="hint" style="margin:0">' + esc(d.tests.join(', ')) + (d.doctor ? ' · ' + esc(d.doctor) : '') + (d.note ? ' · <i>' + esc(d.note) + '</i>' : '') + '</span></div>' +
+          '<div class="drbtn"><button type="button" class="btn" data-dr="' + i + '">Use</button><button type="button" class="btn ghost" data-drx="' + i + '" title="Remove from this list">✕</button></div></div>'; }).join('') + '</div>';
+      $('#drNow', box).onclick = function () { this.textContent = 'Checking…'; drafts(true); };
       $$('[data-dr]', box).forEach(function (b) { b.onclick = function () { useDraft(list[+b.getAttribute('data-dr')]); }; });
       $$('[data-drx]', box).forEach(function (b) { b.onclick = function () {
         var d = list[+b.getAttribute('data-drx')];
@@ -325,11 +333,23 @@
         call('emrDraftDrop', { ref: d.ref }).then(function () { drafts(true); }).catch(fail); }; });
     }).catch(function () {});
   }
+  /* red number on the New patient tab: requests from the EMR waiting to be encoded */
+  function drBadge(n) {
+    var b = document.querySelector('#tabs button[data-v="entry"]'); if (!b) return;
+    var x = b.querySelector('.czbd'); if (!x) { x = document.createElement('i'); x.className = 'czbd'; b.appendChild(x); }
+    x.textContent = n || ''; x.hidden = !n;
+  }
+  function drPeek() { if (!B || B.perms.types.indexOf('Lab') < 0 || (DR.list && Date.now() - DR.at < 20000)) { if (DR.list) drBadge(DR.list.length); return; } call('emrDrafts').then(function (l) { DR = { list: l, at: Date.now() }; drBadge(l.length); }).catch(function () {}); }
+  function addToSet(e, a) {
+    e.addTo = a; e.separate = false;
+    if (a) { e.nos = blankNos(); NOS.forEach(function (n) { if (a[n[0]]) e.nos[n[0]] = { v: a[n[0]], auto: false, fixed: true }; }); e.discountType = a.discountType && B.discounts.indexOf(a.discountType) >= 0 ? a.discountType : e.discountType; }
+  }
   function useDraft(d) {
     E = blank(); var e = E;
     e.patient = d.patient; e.birthday = d.birthday || ''; e.sex = d.sex || ''; e.address = d.address || ''; e.date = d.date && d.date <= B.today ? d.date : B.today;
     if (d.no) e.nos.labNo = { v: d.no, auto: false, fixed: true };
     e.remarks = 'Request from EMR' + (d.doctor ? ' · ' + d.doctor : '') + (d.note ? ' · ' + d.note : ''); e.emrDraft = d.id; e.emrDoctor = d.doctor; e.emrMissing = []; e.labVisitId = d.labVisitId || '';
+    if (d.addTo) addToSet(e, d.addTo);
     e.tab = 'Lab'; viewEntry();
     var t0 = toast; toast = function () {};
     /* items from the EMR carry the Price List ID, so they fill in exactly; older requests (names only) are matched by name */
@@ -363,6 +383,12 @@
 
   function groupsOf(t) { var seen = {}, o = []; B.prices.forEach(function (p) { if (p.type === t && p.active && p.group && !seen[p.group]) { seen[p.group] = 1; o.push(p.group); } }); return o; }
 
+  /* browsing a list (no search typed): chem packages first; procedures: chest X-ray, whole abdomen UTZ, 12-lead ECG, 2D echo first; the rest A–Z */
+  var TOP_PROC = [/chest/i, /whole\s*abd/i, /\becg\b|\bekg\b|12.?lead/i, /2d.?echo/i];
+  function listRank(p) {
+    if (p.type === 'Procedure') { for (var i = 0; i < TOP_PROC.length; i++) if (TOP_PROC[i].test(p.name)) return i; return 9; }
+    return /^chem/i.test(p.name) ? 0 : /package/i.test(p.group) ? 1 : 2;
+  }
   function results() {
     var e = E, q = SEARCH_T[E.tab] ? E.q.trim().toLowerCase() : '', gs = groupsOf(e.tab);
     if (e.tab === 'Consult') {   /* consultation: the regular fee, or a custom one (₱700: ₱500 doctor + ₱200 HappyHearts by default; amounts can be changed) */
@@ -395,7 +421,7 @@
       if (nm.indexOf(q) === 0) sc += 50;
       if ((' ' + nm).indexOf(' ' + q) >= 0) sc += 20;
       return { p: p, sc: sc - nm.length / 100 };
-    }).sort(function (a, b) { return b.sc - a.sc; }).map(function (x) { return x.p; }).slice(0, 80);
+    }).sort(function (a, b) { return q ? b.sc - a.sc : listRank(a.p) - listRank(b.p) || a.p.name.localeCompare(b.p.name, undefined, { numeric: true }); }).map(function (x) { return x.p; }).slice(0, 80);
     $('#eRes').innerHTML = list.length ? '<div class="res cols">' + list.map(function (p, i) {
       return '<div class="ri' + (i === e.hi ? ' hi' : '') + '" data-id="' + esc(p.id) + '"><div>' + esc(p.name) + '<small>' + esc(p.category) + (p.inHH ? '' : ' · not in HH income') + '</small></div>' +
         '<div class="p">' + (p.regular ? peso(p.regular) : '<span class="hint">Inquire</span>') + '<small>SC/PWD ' + peso(p.senior) + '</small></div></div>'; }).join('') + '</div>'
@@ -549,20 +575,26 @@
     if (e.discountType === 'PctOff' && !(e.pct > 0)) return toast('Type the discount % (or choose another discount)', true);
     b.disabled = true; b.textContent = 'Saving…';
     var v = { id: e.id, date: e.date, labNo: e.nos.labNo.auto ? '' : e.nos.labNo.v, procNo: e.nos.procNo.auto ? '' : e.nos.procNo.v,
-      consultNo: e.nos.consultNo.auto ? '' : e.nos.consultNo.v, labVisitId: e.labVisitId || '', emrDraft: e.emrDraft || '', patient: e.patient, address: e.address || '', contact: e.contact || '', birthday: e.birthday, age: e.birthday ? ageAt(e.birthday, e.date) : e.age, sex: e.sex, discountType: e.discountType, discountPct: e.pct, remarks: e.remarks, vitals: hasConsult() ? (e.vitals || {}) : {},
+      consultNo: e.nos.consultNo.auto ? '' : e.nos.consultNo.v, labVisitId: e.labVisitId || '', emrDraft: e.emrDraft || '', addTo: e.addTo ? e.addTo.id : '', separate: !!e.separate, patient: e.patient, address: e.address || '', contact: e.contact || '', birthday: e.birthday, age: e.birthday ? ageAt(e.birthday, e.date) : e.age, sex: e.sex, discountType: e.discountType, discountPct: e.pct, remarks: e.remarks, vitals: hasConsult() ? (e.vitals || {}) : {},
       lines: e.lines.map(function (l) { return { custom: !!l.custom, hhPct: num(l.hhPct), isCost: !!l.isCost, type: l.type, group: l.group, item: l.item, recordedAs: l.recordedAs, price: num(l.price), charged: num(l.charged), inHH: l.inHH !== false,
         sendOut: num(l.sendOut), readersFee: num(l.readersFee), rmtFee: num(l.rmtFee), doctorPF: num(l.doctorPF), pathoFee: num(l.pathoFee), referralFee: num(l.referralFee),
         reader: l.reader, rmt: l.rmt, doctor: l.doctor, pathologist: l.pathologist, referredBy: l.referredBy }; }) };
     (e.id ? askPin('Save changes to this patient', 'Changing or removing tests in a saved record needs your PIN.') : Promise.resolve({ pin: '' })).then(function (ap) {
     if (!ap) { b.disabled = false; b.textContent = 'Save entry'; return; }
     busy(call('saveVisit', { visit: v, pin: ap.pin })).then(function (r) {
+      if (r.needMerge) {   /* this patient already has a record today */
+        b.disabled = false; b.textContent = 'Save entry';
+        var nm = r.needMerge;
+        if (confirm(nm.patient + ' already has ' + nm.nos + ' today (' + nm.tests.join(', ') + ').\n\nOK = add these tests to ' + nm.nos + ' (recommended: one patient number for the day)\nCancel = save as a separate entry')) addToSet(e, nm); else e.separate = true;
+        return save();
+      }
       e.lines.forEach(function (l) { [['reader', 'readers'], ['rmt', 'rmts'], ['pathologist', 'pathologists'], ['referredBy', 'referrers'], ['doctor', 'doctors']].forEach(function (p) {
         var x = String(l[p[0]] || '').trim(); if (x && B.names[p[1]].indexOf(x) < 0) B.names[p[1]].push(x); }); });
       if (r.prices) B.prices = r.prices;
-      toast('Saved ' + [r.labNo, r.procNo, r.consultNo].filter(Boolean).join(' · ') + (B.perms.money ? ' · HappyHearts ' + peso(r.hhIncome) : '') + ' · patient counted' + (r.lab ? ' · ' + r.lab : ''), /NOT sent/.test(r.lab || ''));
+      toast((r.merged ? 'Added to ' : 'Saved ') + [r.labNo, r.procNo, r.consultNo].filter(Boolean).join(' · ') + (r.merged && B.perms.money ? ' · collected now ' + peso(r.collectedNow) : '') + (B.perms.money ? ' · HappyHearts ' + peso(r.hhIncome) : '') + ' · patient counted' + (r.lab ? ' · ' + r.lab : ''), /NOT sent/.test(r.lab || ''));
       if (e.emrDraft) DR.list = (DR.list || []).filter(function (x) { return x.id !== e.emrDraft; });   /* Main closes the EMR request when it saves */
       setTimeout(function () { listCall({ from: B.today, to: B.today, q: '' }).catch(function () {}); }, 400);   /* Records shows the new entry at once */
-      E = blank(); viewEntry(); $('#ePat').focus();
+      E = blank(); viewEntry(); $('#ePat').focus(); drafts(true);
     }).catch(function (err) { b.disabled = false; b.textContent = 'Save entry'; fail(err); });
     });
   }
@@ -592,12 +624,14 @@
           '<td style="white-space:nowrap"><b>' + ([v.labNo, v.procNo, v.consultNo].filter(Boolean).map(esc).join('<br>') || '—') + '</b></td>' +
           '<td><b>' + esc(v.patient) + '</b>' + (v.status === 'Void' ? ' <span class="tg t-no" style="text-decoration:none">' + (v.deletedBy ? 'deleted by ' + esc(v.deletedBy) : 'void') + '</span>' : '') + (v.old ? ' <span class="tg t-Other">old record</span>' : '') + (v.discountType !== 'Regular' ? ' <span class="tg t-Other">' + esc(DL[v.discountType] || v.discountType) + '</span>' : '') +
           '<div class="hint" style="margin:2px 0 0;font-size:13px">' + esc(v.items.map(function (i) { return short(i.item); }).join(', ')) + '</div>' +
+          (money && v.payments && v.payments.length > 1 ? '<div class="hint" style="margin:2px 0 0;font-size:13px;color:#0b57c2">paid in ' + v.payments.length + ' parts: ' + v.payments.map(function (p) { return esc(p.at) + ' ' + peso(p.amt); }).join(' · ') + '</div>' : '') +
           (v.needsReview ? '<div class="warn">Check: ' + esc(v.needsReview) + '</div>' : '') + '</td>' +
           (money ? '<td class="n">' + (v.old ? '—' : peso(v.Collected || v.Gross - v.Discount)) + '</td><td class="n"><b>' + (v.old ? '—' : peso(v.HHIncome)) + '</b></td>' : '') + '</tr>';
       }).join('') + '</tbody></table></div></div>';
   }
+  var REC_EL = null;
   function viewRec() {
-    var el = $('#v-rec'), t = B.today;
+    var el = REC_EL && document.body.contains(REC_EL) && !REC_EL.closest('[hidden]') ? REC_EL : $('#v-rec'), t = B.today;
     REC = REC || { from: t, to: t, q: '' };
     el.innerHTML = '<div class="cz"><div class="card noprint"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><h2 style="margin:0">Patient list</h2><button class="btn ghost" id="rRefresh" style="width:auto;padding:8px 16px">↻ Refresh</button></div><div class="grid2" style="margin-top:10px"><div><label>From</label><input type="date" id="rF" value="' + REC.from + '"></div>' +
       '<div><label>To</label><input type="date" id="rT" value="' + REC.to + '"></div></div>' +
@@ -645,6 +679,7 @@
           (v.SendOut ? row('Send-out', peso(-v.SendOut)) : '') + (v.DoctorPF ? row('Doctor’s PF', peso(-v.DoctorPF)) : '') + (v.ReadersFee ? row('Reader’s fee', peso(-v.ReadersFee)) : '') +
           (v.RMTFee ? row('RMT fee', peso(-v.RMTFee)) : '') + (v.PathoFee ? row('Patho fee', peso(-v.PathoFee)) : '') + (v.ReferralFee ? row('Referral fee', peso(-v.ReferralFee)) : '') +
           (v.NotInHH ? row('Not in HH income (US / X-ray / home service)', peso(-v.NotInHH)) : '') + row('HappyHearts income', peso(v.HHIncome), 'tot') + '</div>' : '') + '</div>' +
+        (money && v.payments && v.payments.length > 1 ? '<p class="hint" style="color:#0b57c2">Paid in ' + v.payments.length + ' parts: ' + v.payments.map(function (p) { return esc(p.at) + ' ' + peso(p.amt) + (p.by ? ' (' + esc(p.by) + ')' : ''); }).join(' · ') + '</p>' : '') +
         (v.remarks ? '<p><b>Remarks:</b> ' + esc(v.remarks) + '</p>' : '') +
         '<p class="hint">Encoded by ' + esc(v.encodedBy || '—') + (v.source === 'Imported' ? ' · from the old Excel list' : '') + (v.old ? ' · old record: kept as a patient record only, not in the census or income' : '') + '</p>' +
         (v.closed ? '<p class="warn">Closed year (archived): view only.</p>' : '') + (B.perms.money && v.status !== 'Void' && !v.old && !v.closed ? '<div style="display:grid;grid-template-columns:' + (B.perms.edit ? '1fr 1fr' : '1fr') + ';gap:10px;margin-top:12px">' + (B.perms.edit ? '<button class="btn ghost" id="mDel" style="color:#b3261e;border-color:#f3c7cc">Delete patient</button>' : '') +
@@ -683,12 +718,19 @@
   }
 
   /* ================================================================ CENSUS */
+  var CENT = 'rec';
   function viewCen() {
+    if (CENT === 'rec' && B.perms.records) {
+      var host = $('#v-cen');
+      host.innerHTML = '<div class="cz"><div class="czseg czseg2" style="margin-bottom:12px"><button class="on" data-ct="rec">Patient list</button><button data-ct="cen">Census</button></div></div><div id="cenRec"></div>';
+      $$('#v-cen [data-ct]').forEach(function (b) { b.onclick = function () { CENT = b.getAttribute('data-ct'); viewCen(); }; });
+      REC_EL = $('#cenRec'); viewRec(); return;
+    }
     var el = $('#v-cen'), t = B.today, startYm = (B.censusStart || '2026-12-01').slice(0, 7);
     REP = REP || { month: t.slice(0, 7), mode: 'today', half: 'all', from: t, to: t, old: false };
     if (REP.old) REP.mode = 'month';
     var segs = REP.old ? [] : [['today', 'Today'], ['week', 'Week'], ['month', 'Month'], ['custom', 'Custom']];
-    el.innerHTML = '<div class="cz"><div class="card noprint">' +
+    el.innerHTML = '<div class="cz">' + (B.perms.records ? '<div class="czseg czseg2 noprint" style="margin-bottom:12px"><button data-ct="rec">Patient list</button><button class="on" data-ct="cen">Census</button></div>' : '') + '<div class="card noprint">' +
       (REP.old ? '<div class="czold"><b>Old records</b> · before ' + esc(nd(B.censusStart || '2026-12-01')) + ' (patients and tests only) <button class="czlink" data-old="0">← Back to census</button></div>'
         : '<div class="czseg" id="pMode">' + segs.map(function (m) { return '<button data-m="' + m[0] + '">' + m[1] + '</button>'; }).join('') + '</div>') +
       '<div class="czrow" id="pMonthRow"><input type="month" id="pMonth" value="' + REP.month + '"' + (REP.old ? ' max="' + startYm + '"' : ' min="' + startYm + '"') + '>' +
@@ -697,6 +739,7 @@
       '<div class="czact"><button class="btn" id="pRefresh">↻ Refresh</button><button class="btn ghost" onclick="window.print()">Print / PDF</button></div>' +
       '</div><div id="cBody"></div>' +
       (REP.old ? '' : '<div class="noprint" style="text-align:center;margin:18px 0 6px"><button class="czlink" data-old="1">Old records (before ' + esc(nd(B.censusStart || '2026-12-01')) + ')</button></div>') + '</div>';
+    $$('#v-cen [data-ct]').forEach(function (b) { b.onclick = function () { CENT = b.getAttribute('data-ct'); viewCen(); }; });
     $$('#v-cen [data-old]').forEach(function (b) { b.onclick = function () { REP.old = b.getAttribute('data-old') === '1'; REP.month = REP.old ? '2026-11' : t.slice(0, 7); REP.mode = REP.old ? 'month' : 'today'; REP.half = 'all'; viewCen(); }; });
     $('#pHalf').value = REP.half || 'all';
     var seq = 0;
@@ -1084,18 +1127,16 @@
     var el = document.getElementById('czDash'); if (!el) return;
     call('dash').then(function (d) { DASHD = d; drawDash(); }).catch(function () { el.innerHTML = ''; });
   }
+  /* Summary: the three boxes (patients, net income) follow Today / Week / Month; the income details open when tapped */
   function drawDash() {
-    var el = document.getElementById('czDash'), d = DASHD; if (!el || !d) return;
+    var d = DASHD; if (!d) return;
     var X = d[DASHP] || {}, pts = { day: d.dayPatients, week: d.weekPatients, month: d.monthPatients }[DASHP];
     var sub = { day: nd(d.today), week: nd(d.weekFrom) + ' – ' + nd(d.today), month: nd(d.monthFrom) + ' – ' + nd(d.monthTo) }[DASHP];
-    el.innerHTML = '<div class="cz"><div class="card">' +
-      '<div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center"><h2 style="margin:0">Total income</h2>' +
-      '<div class="seg2">' + [['day', 'Today'], ['week', 'This week'], ['month', 'This month']].map(function (p) {
-        return '<button type="button" class="chip' + (DASHP === p[0] ? ' on' : '') + '" data-dp="' + p[0] + '">' + p[1] + '</button>'; }).join('') + '</div></div>' +
-      '<p class="hint" style="margin:6px 0 12px">' + esc(sub) + ' · ' + pts + ' patient' + (pts === 1 ? '' : 's') + '</p>' +
-      '<div style="background:#e7f6ec;border:2px solid #1f7a3f;border-radius:14px;padding:14px 16px;margin-bottom:12px">' +
-        '<div style="color:#0f4f26;font-weight:700">Net income of HappyHearts</div>' +
-        '<div style="font-size:clamp(32px,6vw,44px);font-weight:800;color:#1f7a3f;line-height:1.1;font-variant-numeric:tabular-nums">' + peso(X.NetIncome) + '</div></div>' +
+    var set = function (id, h) { var x = document.getElementById(id); if (x) x.innerHTML = h; };
+    set('kPt', String(pts)); set('kPtS', esc(sub)); set('kNet', peso(X.NetIncome)); set('kNetS', 'after expenses · ' + esc({ day: 'today', week: 'this week', month: 'this month' }[DASHP]));
+    $$('#v-dash [data-dp]').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-dp') === DASHP); b.onclick = function () { DASHP = b.getAttribute('data-dp'); drawDash(); }; });
+    var el = document.getElementById('czDash'); if (!el) return;
+    el.innerHTML = '<div class="cz"><p class="hint" style="margin:0 0 10px">' + esc(sub) + ' · ' + pts + ' patient' + (pts === 1 ? '' : 's') + '</p>' +
       row('HappyHearts income (patients)', peso(X.HHIncome)) + row('Misc income', peso(X.OtherIncome)) + row('Total income', peso(X.TotalIncome), 'tot') +
       row('Less expenses deducted', peso(-X.ExpDeducted)) + row('Net income', peso(X.NetIncome), 'tot') +
       row('Out-of-pocket expenses (not deducted)', peso(X.ExpOutOfPocket)) +
@@ -1103,16 +1144,15 @@
       row('Ultrasound collections', peso(X.Ultrasound)) + row('X-ray collections', peso(X.Xray)) + row('Ultrasound + X-ray total', peso((X.Ultrasound || 0) + (X.Xray || 0))) +
       row('Less RDT fees / ultrasound &amp; X-ray expenses', peso(-(X.ExpUSXR || 0))) + row('Ultrasound + X-ray net', peso(X.USXRNet), 'tot') + '</div>' +
       '<div style="display:flex;justify-content:space-between;gap:10px;margin-top:10px;align-items:center"><span class="hint" style="margin:0">Counted from ' + esc(nd(d.start)) + '.</span>' +
-      '<button class="btn ghost noprint" id="czOpen" style="min-height:36px;padding:6px 14px">Open census</button></div></div></div>';
-    $$('[data-dp]', el).forEach(function (b) { b.onclick = function () { DASHP = b.getAttribute('data-dp'); drawDash(); }; });
-    document.getElementById('czOpen').onclick = function () { window.HHC.show('cen'); };
+      '<button class="btn ghost noprint" id="czOpen" style="width:auto;min-height:36px;padding:6px 14px">Open census</button></div></div>';
+    document.getElementById('czOpen').onclick = function () { CENT = 'cen'; window.HHC.show('cen'); };
   }
 
   /* ================================================================ public */
   window.CZ = {
     show: function (v) {
       var el = $(v === 'setpl' ? '#setPl' : '#v-' + v); if (!el) return; spin(el);
-      boot().then(function () { ({ entry: viewEntry, rec: viewRec, cen: viewCen, oth: viewOth, pl: function () { viewPl('#v-pl'); }, exp: viewExp, setpl: function () { viewPl('#setPl'); } })[v](); }).catch(function (e) { el.innerHTML = '<div class="card"><p class="msg err">' + esc(e.message) + '</p></div>'; });
+      boot().then(function () { drPeek(); ({ entry: viewEntry, rec: viewRec, cen: viewCen, oth: viewOth, pl: function () { viewPl('#v-pl'); }, exp: viewExp, setpl: function () { viewPl('#setPl'); } })[v](); }).catch(function (e) { el.innerHTML = '<div class="card"><p class="msg err">' + esc(e.message) + '</p></div>'; });
     },
     dash: dash,
     reset: function () { B = null; E = null; REC = null; REP = null; OI = null; EX = null; RC = {}; }
