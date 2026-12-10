@@ -592,7 +592,7 @@
         if (confirm(nm.patient + ' already has ' + nm.nos + ' today (' + nm.tests.join(', ') + ').\n\nOK = add these tests to ' + nm.nos + ' (recommended: one patient number for the day)\nCancel = save as a separate entry')) addToSet(e, nm); else e.separate = true;
         return save();
       }
-      e.lines.forEach(function (l) { [['reader', 'readers'], ['rmt', 'rmts'], ['pathologist', 'pathologists'], ['referredBy', 'referrers'], ['doctor', 'doctors']].forEach(function (p) {
+      e.lines.forEach(function (l) { [['reader', 'readers'], ['rmt', 'rmts'], ['pathologist', 'pathologists'], ['referredBy', 'referrers']].forEach(function (p) {
         var x = String(l[p[0]] || '').trim(); if (x && B.names[p[1]].indexOf(x) < 0) B.names[p[1]].push(x); }); });
       if (r.prices) B.prices = r.prices;
       toast((r.merged ? 'Added to ' : 'Saved ') + [r.labNo, r.procNo, r.consultNo].filter(Boolean).join(' · ') + (r.merged && B.perms.money ? ' · collected now ' + peso(r.collectedNow) : '') + (B.perms.money ? ' · HappyHearts ' + peso(r.hhIncome) : '') + ' · patient counted' + (r.lab ? ' · ' + r.lab : ''), /NOT sent/.test(r.lab || ''));
@@ -940,6 +940,14 @@
             }).join('') +
             '<td class="n sh1">' + sh[0] + '</td><td class="n sh2">' + sh[1] + '</td>' + (can ? '<td class="n"><button class="chip" data-more>More</button> <span class="saved"></span></td>' : '') + '</tr>';
         }).join('') + '</tbody></table></div>' + (list.length ? '' : '<p class="hint">No items.</p>') + '</div>';
+      if (PL.type === 'Consult' && !PL.labOnly) {
+        $('#plBody').insertAdjacentHTML('beforeend', '<div class="card"><h2>Doctors</h2><p class="hint" style="margin-top:0">The names in the Doctor box of a consultation. One doctor per line. Delete a line to remove a doctor from the choices (old records keep the name).</p>' +
+          (can ? '<textarea id="plDocs" style="width:100%;min-height:200px;font:inherit;padding:10px;border:1px solid var(--line);border-radius:10px">' + esc((B.names.doctors || []).join('\n')) + '</textarea><div style="margin-top:10px"><button class="btn" id="plDocSave">Save doctors</button></div>'
+            : '<div style="line-height:1.9">' + (B.names.doctors || []).map(esc).join('<br>') + '</div>') + '</div>');
+        if (can) $('#plDocSave').onclick = function () {
+          call('saveDoctors', { doctors: $('#plDocs').value, pin: PL.pin }).then(function (list) { B.names.doctors = list; toast('Doctors saved'); draw(); }).catch(fail);
+        };
+      }
       if (!can) return;
       $$('#plBody tr[data-id]').forEach(function (tr) {
         var p = B.prices.filter(function (x) { return x.id === tr.getAttribute('data-id'); })[0];
