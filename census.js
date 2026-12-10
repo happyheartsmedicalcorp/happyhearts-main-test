@@ -96,6 +96,9 @@
     '.cz .chips.cols{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}.cz .chips.cols .chip{text-align:left;border-radius:10px}',
     '.cz .res.cols{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));max-height:420px}',
     '.cz .res.cols .ri{border-top:0;border-bottom:1px solid var(--line);border-right:1px solid var(--line)}',
+    '.cz .nosrow{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end}.cz .nosrow .nomain{flex:2 1 220px}.cz .nosrow .nosmall{flex:1 1 130px;max-width:190px}',
+    '.cz .nosrow .nomain input{font-size:20px;font-weight:800;color:var(--ink,#111)}.cz .nosrow .nosmall label{font-size:11px}.cz .nosrow .nosmall input{font-size:13px;min-height:34px;padding:4px 8px}.cz .nosrow .nosmall .btn{min-height:34px;padding:4px 8px;font-size:12px}',
+    '.cz .nossub{font-size:11px;color:var(--mute);font-weight:400;margin-top:2px}',
     '.cz .labno{display:flex;gap:6px}.cz .labno input[readonly]{background:#f6f8fb;color:var(--mute)}.cz .labno .btn{min-height:44px;padding:6px 12px;flex:none}',
     '.cz .tot2{background:var(--soft);border:1px solid var(--line)}.cz .tot2 .big{font-size:26px;font-weight:700;color:var(--pri);font-variant-numeric:tabular-nums;margin:2px 0 8px}',
     '.cz .pl input{min-height:36px;padding:6px 6px;font-size:14px;width:70px;text-align:right;background:#fff}',
@@ -191,11 +194,12 @@
     var e = E, el = $('#eNums'); if (!el) return;
     /* nothing added yet: follow the tab that is open (Procedure / Histopath → P, Consultation → C, Lab / Other → H) */
     var nd = e.lines.length ? needed(e.lines) : needed([{ type: e.tab }]);
-    var show = NOS.filter(function (n) { return nd[n[0]]; });
-    el.innerHTML = show.length ? '<div class="grid2">' + show.map(function (n) {
+    var show = NOS.filter(function (n) { var o = e.nos[n[0]]; return nd[n[0]] || (o && !o.auto && o.v); });   /* numbers already given stay */
+    var mainK = show.length && show[0][0] === 'labNo' ? 'labNo' : '';
+    el.innerHTML = show.length ? '<div class="nosrow">' + show.map(function (n) {
       var o = e.nos[n[0]], val = o.auto ? (o.v || (e.peek && e.peek.date === e.date ? e.peek[n[0]] : '…')) : o.v;
       var reg = n[0] === 'labNo' && B.registry, note = !reg ? (o.auto ? '(auto)' : '') : o.fixed ? '(this patient’s number)' : o.auto ? '(new patient; a returning patient keeps their own)' : '';
-      return '<div><label>' + n[1] + (note ? ' <span style="font-weight:400">' + note + '</span>' : '') + '</label><div class="labno"><input data-no="' + n[0] + '" value="' + esc(val) + '"' + (o.auto || o.fixed ? ' readonly' : '') + '>' +
+      return '<div class="' + (n[0] === mainK || (!mainK && n === show[0]) ? 'nomain' : 'nosmall') + '"><label>' + n[1] + (note ? ' <span style="font-weight:400">' + note + '</span>' : '') + '</label><div class="labno"><input data-no="' + n[0] + '" value="' + esc(val) + '"' + (o.auto || o.fixed ? ' readonly' : '') + '>' +
         (o.auto ? '<button type="button" class="btn ghost" data-noedit="' + n[0] + '">Edit</button>' : '') + '</div></div>';
     }).join('') + '</div>' : '<p class="hint" style="margin:10px 0 0">The patient number appears when you add a test or service (H = lab / other, P = procedure / histopath, C = consult only).</p>';
     $$('[data-noedit]', el).forEach(function (b) { b.onclick = function () {
@@ -601,7 +605,13 @@
 
   /* ================================================================ RECORDS */
   function nosText(v) { var t = [v.labNo, v.procNo, v.consultNo].filter(Boolean); return t.length ? ' · ' + esc(t.join(' · ')) : ''; }
-  function nosTags(v) { var t = [v.labNo, v.procNo, v.consultNo].filter(Boolean); return t.map(function (x) { return '<span class="tg t-Lab" style="font-size:12px">' + esc(x) + '</span>'; }).join(' '); }
+  /* H (patient number) is the main number; P and C (separate logbooks) are shown small */
+  function nosCell(v) {
+    var main = v.labNo || v.procNo || v.consultNo; if (!main) return '—';
+    var rest = [v.labNo, v.procNo, v.consultNo].filter(function (x) { return x && x !== main; });
+    return '<b>' + esc(main) + '</b>' + (rest.length ? '<div class="nossub">' + rest.map(esc).join(' · ') + '</div>' : '');
+  }
+  function nosTags(v) { var t = [v.labNo, v.procNo, v.consultNo].filter(Boolean); return t.map(function (x, i) { return '<span class="tg t-Lab" style="font-size:' + (i ? '10.5px;opacity:.8' : '13px') + '">' + esc(x) + '</span>'; }).join(' '); }
   /* Total of the records listed (not counting void). */
   function recTotal(list) {
     var live = list.filter(function (v) { return v.status !== 'Void' && !v.old; }), pts = {};
@@ -621,7 +631,7 @@
       list.map(function (v) {
         return '<tr class="vc' + (v.status === 'Void' ? ' void' : '') + '" data-id="' + esc(v.id) + '" style="cursor:pointer">' +
           '<td style="white-space:nowrap">' + esc(nd(v.date)) + '</td>' +
-          '<td style="white-space:nowrap"><b>' + ([v.labNo, v.procNo, v.consultNo].filter(Boolean).map(esc).join('<br>') || '—') + '</b></td>' +
+          '<td style="white-space:nowrap">' + nosCell(v) + '</td>' +
           '<td><b>' + esc(v.patient) + '</b>' + (v.status === 'Void' ? ' <span class="tg t-no" style="text-decoration:none">' + (v.deletedBy ? 'deleted by ' + esc(v.deletedBy) : 'void') + '</span>' : '') + (v.old ? ' <span class="tg t-Other">old record</span>' : '') + (v.discountType !== 'Regular' ? ' <span class="tg t-Other">' + esc(DL[v.discountType] || v.discountType) + '</span>' : '') +
           '<div class="hint" style="margin:2px 0 0;font-size:13px">' + esc(v.items.map(function (i) { return short(i.item); }).join(', ')) + '</div>' +
           (money && v.payments && v.payments.length > 1 ? '<div class="hint" style="margin:2px 0 0;font-size:13px;color:#0b57c2">paid in ' + v.payments.length + ' parts: ' + v.payments.map(function (p) { return esc(p.at) + ' ' + peso(p.amt); }).join(' · ') + '</div>' : '') +
