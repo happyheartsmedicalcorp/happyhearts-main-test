@@ -268,7 +268,9 @@
     $('#ePat').addEventListener('input', suggest);
     /* typing a different name after picking a patient: their number no longer applies */
     $('#ePat').addEventListener('input', function () { if (e.nos.labNo.fixed) { e.nos.labNo = { v: '', auto: true }; renderNums(); } });
-    $('#ePat').addEventListener('blur', function () { setTimeout(function () { var s = $('#eSug'); if (s) s.innerHTML = ''; }, 200); });
+    /* leaving the name box (or Esc) closes the suggestions; a search answer that comes later is not shown */
+    $('#ePat').addEventListener('blur', function () { clearTimeout(sugT); sugN++; setTimeout(function () { var s = $('#eSug'); if (s) s.innerHTML = ''; }, 200); });
+    $('#ePat').addEventListener('keydown', function (ev) { if (ev.key === 'Escape' || ev.key === 'Tab') { clearTimeout(sugT); sugN++; var s = $('#eSug'); if (s) s.innerHTML = ''; } });
     var applyAll = function () {
       if (e.discountType !== 'Other') e.lines.forEach(function (l) { l.manual = false; l.charged = defCharged(l); applyFees(l); pctPF(l); });
       reprice(); lines();
@@ -368,13 +370,14 @@
     toast('Filled from the EMR: ' + e.lines.length + ' item(s). Check the discount and amount, then Save entry.');
   }
 
-  var sugT;
+  var sugT, sugN = 0;
   function suggest() {
-    var q = this.value; clearTimeout(sugT);
+    var q = this.value, inp = this; clearTimeout(sugT); var n = ++sugN;
     if (q.trim().length < 2) { $('#eSug').innerHTML = ''; return; }
     sugT = setTimeout(function () {
       call('searchPatients', { q: q }).then(function (list) {
         var s = $('#eSug'); if (!s) return;
+        if (n !== sugN || document.activeElement !== inp || inp.value !== q) return;   /* already left the box or typed more */
         s.innerHTML = list.length ? '<div class="res">' + list.map(function (p, i) {
           return '<div class="ri" data-i="' + i + '"><div>' + (p.no ? '<b>' + esc(p.no) + '</b> · ' : '') + esc(p.name) + '<small>' + esc([p.birthday ? 'born ' + nd(p.birthday) : '', p.age, p.sex].filter(Boolean).join(' / ')) +
             (p.visits ? ' · ' + p.visits + ' visit' + (p.visits > 1 ? 's' : '') + ' · last ' + esc(nd(p.last)) : ' · no Main visit yet') + '</small></div></div>'; }).join('') + '</div>' : '';
