@@ -137,6 +137,13 @@
     '.cz table.plist td{padding:8px 8px;vertical-align:top;border-bottom:1px solid var(--line)}.cz table.plist tr.vc{border:0;border-radius:0;margin:0;padding:0}.cz table.plist tr.vc:hover{background:var(--soft)}',
     '.cz .warn{background:#fff4e0;color:#8a4b00;border-radius:8px;padding:6px 10px;font-size:13px;margin-top:6px}',
     '.cz .seg2{display:flex;flex-wrap:wrap;gap:6px}',
+    '.cz .czseg{display:grid;grid-template-columns:repeat(4,1fr);background:var(--bg,#f1f4fa);border-radius:12px;padding:4px;gap:4px}',
+    '.cz .czseg button{border:0;background:transparent;border-radius:9px;padding:9px 4px;font:inherit;font-size:15px;font-weight:600;color:var(--mute);cursor:pointer}',
+    '.cz .czseg button.on{background:#fff;color:var(--pri);box-shadow:0 1px 3px rgba(0,0,0,.12)}',
+    '.cz .czrow{display:flex;gap:8px;align-items:center;margin-top:10px}.cz .czrow[hidden]{display:none}.cz .czrow input,.cz .czrow select{flex:1;min-width:0;margin:0}.cz .czrow #pMonth{flex:1.5}',
+    '.cz .czact{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}',
+    '.cz .czlink{border:0;background:none;padding:0;font:inherit;font-size:12px;color:var(--mute);text-decoration:underline;cursor:pointer}',
+    '.cz .czoldlink{display:block;margin:10px auto 0}.cz .czold{font-size:14px;display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center}',
     '.cz-toast{position:fixed;left:50%;transform:translateX(-50%);bottom:24px;z-index:99;background:#0d1626;color:#fff;padding:12px 18px;border-radius:12px;font-size:15px;max-width:92vw;box-shadow:0 8px 24px rgba(0,0,0,.2)}',
     '.cz-toast.err{background:#c8102e}',
     '.cz-modal{position:fixed;inset:0;background:rgba(13,22,38,.45);z-index:90;display:flex;align-items:flex-end;justify-content:center}',
@@ -193,7 +200,7 @@
       var i = $('input[data-no="' + k + '"]', el); i.focus(); i.select(); }; });
     $$('input[data-no]', el).forEach(function (i) { i.addEventListener('input', function () { e.nos[i.getAttribute('data-no')].v = i.value; }); });
   }
-  function blank() { return { id: null, date: B.today, nos: blankNos(), peek: null, birthday: '', patient: '', age: '', sex: '', address: '', discountType: 'Regular', pct: 0, remarks: '', vitals: {}, lines: [], tab: B.perms.types[0], q: '', group: '', hi: 0 }; }
+  function blank() { return { id: null, date: B.today, nos: blankNos(), peek: null, birthday: '', patient: '', age: '', sex: '', address: '', contact: '', discountType: 'Regular', pct: 0, remarks: '', vitals: {}, lines: [], tab: B.perms.types[0], q: '', group: '', hi: 0 }; }
 
   function viewEntry() {
     var el = $('#v-entry');
@@ -214,6 +221,7 @@
           (e.birthday ? ' readonly style="background:#f6f8fb"' : ' placeholder="type age"') + '></div>' +
           '<div><label>Sex</label><select id="eSex"><option value=""></option><option' + (e.sex === 'F' ? ' selected' : '') + '>F</option><option' + (e.sex === 'M' ? ' selected' : '') + '>M</option></select></div></div>' +
           '<label>Address <span style="font-weight:400">(printed on the doctor\'s Rx)</span></label><input id="eAddr" value="' + esc(e.address || '') + '" placeholder="e.g. Brgy. Ibabao, Cuenca, Batangas" autocomplete="off">' +
+          '<label>Contact No. <span style="font-weight:400">(for follow-up reminders)</span></label><input id="eContact" value="' + esc(e.contact || '') + '" placeholder="e.g. 0917 123 4567" inputmode="tel" autocomplete="off">' +
           '<label>Discount</label><div class="seg2" id="eDisc">' + B.discounts.filter(function (d) { return d !== 'Other' || e.discountType === 'Other'; }).map(function (d) {
             return '<button type="button" class="chip' + (d === 'Markup' ? ' mk' : d === 'PctOff' ? ' dc' : '') + (e.discountType === d ? ' on' : '') + '" data-d="' + d + '">' + (d === 'Other' ? 'Saved prices' : DL[d]) + '</button>'; }).join('') + '</div><div id="ePct"></div>' +
         '</div>' +
@@ -232,7 +240,7 @@
       '</div>' +
     '</div></div>';
 
-    var map = { ePat: 'patient', eAge: 'age', eSex: 'sex', eAddr: 'address', eRem: 'remarks' };
+    var map = { ePat: 'patient', eAge: 'age', eSex: 'sex', eAddr: 'address', eContact: 'contact', eRem: 'remarks' };
     Object.keys(map).forEach(function (id) { $('#' + id).addEventListener('input', function () { e[map[id]] = this.value; }); });
     /* Birthday: update the age only; redrawing the form while typing kicked the cursor out before the year was finished. */
     var bdSet = function () {
@@ -346,7 +354,7 @@
           return '<div class="ri" data-i="' + i + '"><div>' + (p.no ? '<b>' + esc(p.no) + '</b> · ' : '') + esc(p.name) + '<small>' + esc([p.birthday ? 'born ' + nd(p.birthday) : '', p.age, p.sex].filter(Boolean).join(' / ')) +
             (p.visits ? ' · ' + p.visits + ' visit' + (p.visits > 1 ? 's' : '') + ' · last ' + esc(nd(p.last)) : ' · no Main visit yet') + '</small></div></div>'; }).join('') + '</div>' : '';
         $$('.ri', s).forEach(function (r) { r.onmousedown = function () {
-          var p = list[+r.getAttribute('data-i')]; E.patient = p.name; E.age = p.age; E.sex = p.sex; E.birthday = p.birthday || ''; if (p.address) E.address = p.address;
+          var p = list[+r.getAttribute('data-i')]; E.patient = p.name; E.age = p.age; E.sex = p.sex; E.birthday = p.birthday || ''; if (p.address) E.address = p.address; if (p.contact) E.contact = p.contact;
           E.nos.labNo = p.no ? { v: p.no, auto: false, fixed: true } : { v: '', auto: true };
           s.innerHTML = ''; viewEntry(); }; });
       }).catch(function () {});
@@ -541,7 +549,7 @@
     if (e.discountType === 'PctOff' && !(e.pct > 0)) return toast('Type the discount % (or choose another discount)', true);
     b.disabled = true; b.textContent = 'Saving…';
     var v = { id: e.id, date: e.date, labNo: e.nos.labNo.auto ? '' : e.nos.labNo.v, procNo: e.nos.procNo.auto ? '' : e.nos.procNo.v,
-      consultNo: e.nos.consultNo.auto ? '' : e.nos.consultNo.v, labVisitId: e.labVisitId || '', emrDraft: e.emrDraft || '', patient: e.patient, address: e.address || '', birthday: e.birthday, age: e.birthday ? ageAt(e.birthday, e.date) : e.age, sex: e.sex, discountType: e.discountType, discountPct: e.pct, remarks: e.remarks, vitals: hasConsult() ? (e.vitals || {}) : {},
+      consultNo: e.nos.consultNo.auto ? '' : e.nos.consultNo.v, labVisitId: e.labVisitId || '', emrDraft: e.emrDraft || '', patient: e.patient, address: e.address || '', contact: e.contact || '', birthday: e.birthday, age: e.birthday ? ageAt(e.birthday, e.date) : e.age, sex: e.sex, discountType: e.discountType, discountPct: e.pct, remarks: e.remarks, vitals: hasConsult() ? (e.vitals || {}) : {},
       lines: e.lines.map(function (l) { return { custom: !!l.custom, hhPct: num(l.hhPct), isCost: !!l.isCost, type: l.type, group: l.group, item: l.item, recordedAs: l.recordedAs, price: num(l.price), charged: num(l.charged), inHH: l.inHH !== false,
         sendOut: num(l.sendOut), readersFee: num(l.readersFee), rmtFee: num(l.rmtFee), doctorPF: num(l.doctorPF), pathoFee: num(l.pathoFee), referralFee: num(l.referralFee),
         reader: l.reader, rmt: l.rmt, doctor: l.doctor, pathologist: l.pathologist, referredBy: l.referredBy }; }) };
@@ -645,7 +653,7 @@
       if ($('#mEdit', m)) $('#mEdit', m).onclick = function () {
         m.remove(); E = blank();
         var nos = blankNos(); NOS.forEach(function (n) { if (v[n[0]]) nos[n[0]] = { v: v[n[0]], auto: false, fixed: n[0] === 'labNo' && !!B.registry }; });
-        Object.assign(E, { id: v.id, date: v.date, nos: nos, birthday: v.birthday || '', address: v.address || '', patient: v.patient, age: v.age, sex: v.sex, discountType: 'Other', vitals: Object.assign({}, v.vitals || {}), remarks: v.remarks.replace(/\s*\[edited by[^\]]*\]/g, '') });
+        Object.assign(E, { id: v.id, date: v.date, nos: nos, birthday: v.birthday || '', address: v.address || '', contact: v.contact || '', patient: v.patient, age: v.age, sex: v.sex, discountType: 'Other', vitals: Object.assign({}, v.vitals || {}), remarks: v.remarks.replace(/\s*\[edited by[^\]]*\]/g, '') });
         E.lines = v.items.map(function (i) {
           var p = B.prices.filter(function (x) { return x.name === i.item; })[0];
           return { isCost: i.group === 'Send-out', type: i.type, group: i.group, item: i.item, recordedAs: i.recordedAs, price: i.price, senior: p ? p.senior : r2(i.price * 0.8), inHH: i.inHH,
@@ -676,28 +684,37 @@
 
   /* ================================================================ CENSUS */
   function viewCen() {
-    var el = $('#v-cen'), t = B.today;
-    REP = REP || { tab: 'rep', month: t.slice(0, 7), mode: +t.slice(8) <= 15 ? 'c1' : 'c2', from: t, to: t, old: false };
-    var startYm = (B.censusStart || '2026-12-01').slice(0, 7);
-    el.innerHTML = '<div class="cz"><div class="card noprint"><div class="seg2" style="margin-bottom:10px"><button class="chip' + (!REP.old ? ' on' : '') + '" data-old="0">Census</button>' +
-      '<button class="chip' + (REP.old ? ' on' : '') + '" data-old="1">Old records (before ' + esc(nd(B.censusStart || '2026-12-01')) + ')</button></div><div id="cTop"></div></div><div id="cBody"></div></div>';
-    $$('#v-cen [data-old]').forEach(function (b) { b.onclick = function () { REP.old = b.getAttribute('data-old') === '1'; REP.month = REP.old ? '2026-11' : t.slice(0, 7); REP.mode = 'month'; viewCen(); }; });
-    $('#cTop').innerHTML = '<div class="seg2" id="pMode"><button class="chip" data-m="today">Today</button><button class="chip" data-m="week">This week</button><button class="chip" data-m="c1">1–15</button><button class="chip" data-m="c2">16–end</button>' +
-      '<button class="chip" data-m="month">Whole month</button><button class="chip" data-m="custom">Custom</button></div>' +
-      '<div class="grid2 cz-ctl" style="margin-top:6px"><div><label>Month</label><input type="month" id="pMonth" value="' + REP.month + '"' + (REP.old ? ' max="' + startYm + '"' : ' min="' + startYm + '"') + '></div><div style="display:flex;align-items:flex-end;gap:8px"><button class="btn" id="pRefresh" style="flex:1">↻ Refresh</button><button class="btn ghost" style="flex:1" onclick="window.print()">Print / PDF</button></div></div>' +
-      '<div class="grid2" id="pCustom" hidden><div><label>From</label><input type="date" id="pF" value="' + REP.from + '"></div><div><label>To</label><input type="date" id="pT" value="' + REP.to + '"></div></div>';
+    var el = $('#v-cen'), t = B.today, startYm = (B.censusStart || '2026-12-01').slice(0, 7);
+    REP = REP || { month: t.slice(0, 7), mode: 'today', half: 'all', from: t, to: t, old: false };
+    if (REP.old) REP.mode = 'month';
+    var segs = REP.old ? [] : [['today', 'Today'], ['week', 'Week'], ['month', 'Month'], ['custom', 'Custom']];
+    el.innerHTML = '<div class="cz"><div class="card noprint">' +
+      (REP.old ? '<div class="czold"><b>Old records</b> · before ' + esc(nd(B.censusStart || '2026-12-01')) + ' (patients and tests only) <button class="czlink" data-old="0">← Back to census</button></div>'
+        : '<div class="czseg" id="pMode">' + segs.map(function (m) { return '<button data-m="' + m[0] + '">' + m[1] + '</button>'; }).join('') + '</div>') +
+      '<div class="czrow" id="pMonthRow"><input type="month" id="pMonth" value="' + REP.month + '"' + (REP.old ? ' max="' + startYm + '"' : ' min="' + startYm + '"') + '>' +
+      '<select id="pHalf"><option value="all">Whole month</option><option value="c1">1–15</option><option value="c2">16–end</option></select></div>' +
+      '<div class="czrow" id="pCustom" hidden><input type="date" id="pF" value="' + REP.from + '"><span class="hint" style="margin:0">to</span><input type="date" id="pT" value="' + REP.to + '"></div>' +
+      '<div class="czact"><button class="btn" id="pRefresh">↻ Refresh</button><button class="btn ghost" onclick="window.print()">Print / PDF</button></div>' +
+      '</div><div id="cBody"></div>' +
+      (REP.old ? '' : '<div class="noprint" style="text-align:center;margin:18px 0 6px"><button class="czlink" data-old="1">Old records (before ' + esc(nd(B.censusStart || '2026-12-01')) + ')</button></div>') + '</div>';
+    $$('#v-cen [data-old]').forEach(function (b) { b.onclick = function () { REP.old = b.getAttribute('data-old') === '1'; REP.month = REP.old ? '2026-11' : t.slice(0, 7); REP.mode = REP.old ? 'month' : 'today'; REP.half = 'all'; viewCen(); }; });
+    $('#pHalf').value = REP.half || 'all';
+    var seq = 0;
     var run = function () {
-      var ym = REP.month, f, to;
+      var ym = REP.month, f, to, my = ++seq;
       if (REP.mode === 'today') f = to = t;
       else if (REP.mode === 'week') { var dd = new Date(t + 'T00:00:00'); dd.setDate(dd.getDate() - (dd.getDay() + 6) % 7); f = dd.getFullYear() + '-' + ('0' + (dd.getMonth() + 1)).slice(-2) + '-' + ('0' + dd.getDate()).slice(-2); to = t; }
-      else if (REP.mode === 'c1') { f = ym + '-01'; to = ym + '-15'; }
-      else if (REP.mode === 'c2') { f = ym + '-16'; to = lastDay(ym); } else if (REP.mode === 'month') { f = ym + '-01'; to = lastDay(ym); } else { f = REP.from; to = REP.to; }
-      $$('#pMode .chip').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-m') === REP.mode); });
-      $('#pCustom').hidden = REP.mode !== 'custom'; $('#pMonth').disabled = REP.mode === 'today' || REP.mode === 'week' || REP.mode === 'custom';
-      spin($('#cBody')); call('report', { from: f, to: to, old: REP.old }).then(report).catch(fail);
+      else if (REP.mode === 'month') { f = ym + (REP.half === 'c2' ? '-16' : '-01'); to = REP.half === 'c1' ? ym + '-15' : lastDay(ym); }
+      else { f = REP.from; to = REP.to; }
+      $$('#pMode button').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-m') === REP.mode); });
+      $('#pMonthRow').hidden = REP.mode !== 'month'; $('#pCustom').hidden = REP.mode !== 'custom';
+      spin($('#cBody'));
+      /* only the last button pressed shows its numbers (a slower earlier answer is ignored) */
+      call('report', { from: f, to: to, old: REP.old }).then(function (c) { if (my === seq) report(c); }).catch(function (e) { if (my === seq) fail(e); });
     };
-    $$('#pMode .chip').forEach(function (b) { b.onclick = function () { REP.mode = b.getAttribute('data-m'); run(); }; });
+    $$('#pMode button').forEach(function (b) { b.onclick = function () { REP.mode = b.getAttribute('data-m'); run(); }; });
     $('#pMonth').onchange = function () { if (this.value) REP.month = this.value; run(); };
+    $('#pHalf').onchange = function () { REP.half = this.value; run(); };
     $('#pRefresh').onclick = function () { run(); toast('Census updated'); };
     $('#pF').onchange = function () { REP.from = this.value; run(); };
     $('#pT').onchange = function () { REP.to = this.value; run(); };
